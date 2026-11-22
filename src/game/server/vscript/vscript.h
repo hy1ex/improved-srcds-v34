@@ -58,6 +58,10 @@ public:
 	virtual Vector ArgVector( int i, const Vector &vecDefault = vec3_origin ) const = 0;
 	virtual CBaseEntity *ArgEntity( int i ) const = 0;
 
+	// The Vector a metamethod or method was invoked on. Squirrel passes the
+	// left operand of an operator as `this` and the right one as argument 0.
+	virtual Vector SelfVector( const Vector &vecDefault = vec3_origin ) const = 0;
+
 	// The entity a method was invoked on, or NULL for global functions.
 	virtual CBaseEntity *Self() const = 0;
 

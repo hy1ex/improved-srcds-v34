@@ -12,6 +12,7 @@
 #include "eventqueue.h"
 #include "dt_send.h"
 #include "server_class.h"
+#include "world.h"
 #include "vscript.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -164,14 +165,13 @@ namespace
 	// This SDK has no ConVarRef, so look the command up directly.
 	ConVar *FindScriptConVar( const char *pszName )
 	{
-		if ( !pszName || !pszName[0] )
+		if ( !pszName || !pszName[0] || !cvar )
 			return NULL;
 
-		ConCommandBase *pBase = const_cast<ConCommandBase *>( ConCommandBase::FindCommand( pszName ) );
-		if ( !pBase || pBase->IsCommand() )
-			return NULL;
-
-		return static_cast<ConVar *>( pBase );
+		// ICvar::FindVar() sees every convar the engine knows about; the
+		// statically linked ConCommandBase::FindCommand() only walks the local
+		// command list and misses engine-registered convars.
+		return cvar->FindVar( pszName );
 	}
 }
 
@@ -955,8 +955,11 @@ static bool Bind_Ent_TakeDamage( IScriptCallContext &ctx )
 	if ( !pEntity )
 		return false;
 
+	// A null inflictor makes CS:S players ignore the damage entirely, and the
+	// message paths dereference it; world damage is the right fallback.
 	CBaseEntity *pAttacker = ctx.ArgEntity( 1 );
-	CTakeDamageInfo info( pAttacker, pAttacker, ctx.ArgFloat( 0, 0.0f ), DMG_GENERIC );
+	CBaseEntity *pInflictor = pAttacker ? pAttacker : GetWorldEntity();
+	CTakeDamageInfo info( pInflictor, pAttacker, ctx.ArgFloat( 0, 0.0f ), DMG_GENERIC );
 	pEntity->TakeDamage( info );
 
 	ctx.ReturnNull();
@@ -1012,37 +1015,39 @@ static bool Bind_Ent_GetPlayerName( IScriptCallContext &ctx )
 //-----------------------------------------------------------------------------
 // Vector metamethods
 //-----------------------------------------------------------------------------
+// The metamethods are invoked with the left operand as `this` and the right
+// operand as argument 0, so they read the receiver through SelfVector().
 static bool Bind_Vec_add( IScriptCallContext &ctx )
 {
-	ctx.ReturnVector( ctx.ArgVector( 0 ) + ctx.ArgVector( 1 ) );
+	ctx.ReturnVector( ctx.SelfVector() + ctx.ArgVector( 0 ) );
 	return true;
 }
 
 static bool Bind_Vec_sub( IScriptCallContext &ctx )
 {
-	ctx.ReturnVector( ctx.ArgVector( 0 ) - ctx.ArgVector( 1 ) );
+	ctx.ReturnVector( ctx.SelfVector() - ctx.ArgVector( 0 ) );
 	return true;
 }
 
 static bool Bind_Vec_mul( IScriptCallContext &ctx )
 {
-	Vector vec = ctx.ArgVector( 0 );
-	if ( ctx.ArgType( 1 ) == SCRIPT_INT || ctx.ArgType( 1 ) == SCRIPT_FLOAT )
+	Vector vec = ctx.SelfVector();
+	if ( ctx.ArgType( 0 ) == SCRIPT_INT || ctx.ArgType( 0 ) == SCRIPT_FLOAT )
 	{
-		ctx.ReturnVector( vec * ctx.ArgFloat( 1, 1.0f ) );
+		ctx.ReturnVector( vec * ctx.ArgFloat( 0, 1.0f ) );
 		return true;
 	}
 
-	Vector vecOther = ctx.ArgVector( 1, Vector( 1, 1, 1 ) );
+	Vector vecOther = ctx.ArgVector( 0, Vector( 1, 1, 1 ) );
 	ctx.ReturnVector( Vector( vec.x * vecOther.x, vec.y * vecOther.y, vec.z * vecOther.z ) );
 	return true;
 }
 
 static bool Bind_Vec_div( IScriptCallContext &ctx )
 {
-	Vector vec = ctx.ArgVector( 0 );
-	float flDivisor = ( ctx.ArgType( 1 ) == SCRIPT_INT || ctx.ArgType( 1 ) == SCRIPT_FLOAT )
-		? ctx.ArgFloat( 1, 1.0f ) : 1.0f;
+	Vector vec = ctx.SelfVector();
+	float flDivisor = ( ctx.ArgType( 0 ) == SCRIPT_INT || ctx.ArgType( 0 ) == SCRIPT_FLOAT )
+		? ctx.ArgFloat( 0, 1.0f ) : 1.0f;
 
 	if ( flDivisor == 0.0f )
 		flDivisor = 1.0f;
@@ -1053,13 +1058,13 @@ static bool Bind_Vec_div( IScriptCallContext &ctx )
 
 static bool Bind_Vec_unm( IScriptCallContext &ctx )
 {
-	ctx.ReturnVector( -ctx.ArgVector( 0 ) );
+	ctx.ReturnVector( -ctx.SelfVector() );
 	return true;
 }
 
 static bool Bind_Vec_Length( IScriptCallContext &ctx )
 {
-	ctx.ReturnFloat( ctx.ArgVector( 0 ).Length() );
+	ctx.ReturnFloat( ctx.SelfVector().Length() );
 	return true;
 }
 

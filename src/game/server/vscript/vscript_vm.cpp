@@ -178,6 +178,22 @@ static void PushScopeObject( HSCRIPT hScope )
 //-----------------------------------------------------------------------------
 static HSCRIPT GetEntityHandle( CBaseEntity *pEntity );
 
+// A Squirrel instance can only hold the fields its class declares, so x/y/z
+// have to exist as class members before the first Vector is created.
+static void RegisterVectorFields()
+{
+	static const char *s_pszFields[] = { "x", "y", "z" };
+
+	for ( int i = 0; i < ARRAYSIZE( s_pszFields ); i++ )
+	{
+		sq_pushobject( g_pVM, g_VectorClass );
+		sq_pushstring( g_pVM, s_pszFields[i], -1 );
+		sq_pushfloat( g_pVM, 0.0f );
+		sq_newslot( g_pVM, -3, SQFalse );	// a non-closure value is a field
+		sq_pop( g_pVM, 1 );
+	}
+}
+
 static void PushVector( const Vector &vecValue )
 {
 	if ( !g_bClassesValid )
@@ -185,6 +201,8 @@ static void PushVector( const Vector &vecValue )
 		sq_pushnull( g_pVM );
 		return;
 	}
+
+	int iTop = sq_gettop( g_pVM );
 
 	sq_pushobject( g_pVM, g_VectorClass );
 	sq_createinstance( g_pVM, -1 );
@@ -201,6 +219,10 @@ static void PushVector( const Vector &vecValue )
 	sq_pushstring( g_pVM, "z", -1 );
 	sq_pushfloat( g_pVM, vecValue.z );
 	sq_rawset( g_pVM, -3 );
+
+	// A refused write would leave its key and value behind; the instance itself
+	// is the value that has to stay on the stack.
+	sq_settop( g_pVM, iTop + 1 );
 }
 
 static void PushEntityInstance( CBaseEntity *pEntity )
@@ -311,26 +333,25 @@ static Vector VectorFromStack( int idx, const Vector &vecDefault )
 }
 
 //-----------------------------------------------------------------------------
-// Logging the error object left on the stack by a failed sq_call.
+// Logging the error of a failed sq_call: the VM keeps it in _lasterror, not on
+// the operand stack (the stack still holds whatever the call was given).
 //-----------------------------------------------------------------------------
 static void LogStackError( const char *pszContext )
 {
-	if ( sq_gettop( g_pVM ) < 1 )
-	{
-		VScript_Warn( "%s: script error", pszContext );
-		return;
-	}
+	int iTop = sq_gettop( g_pVM );
+
+	sq_getlasterror( g_pVM );
 
 	const SQChar *pszError = NULL;
 	if ( SQ_FAILED( sq_tostring( g_pVM, -1 ) ) || SQ_FAILED( sq_getstring( g_pVM, -1, &pszError ) ) )
 	{
-		sq_pop( g_pVM, 1 );
+		sq_settop( g_pVM, iTop );
 		VScript_Warn( "%s: script error", pszContext );
 		return;
 	}
 
 	VScript_Warn( "%s: %s", pszContext, pszError ? pszError : "script error" );
-	sq_pop( g_pVM, 1 );
+	sq_settop( g_pVM, iTop );
 
 	// Best effort stack trace, one line per frame.
 	for ( int i = 0; i < 3; i++ )
@@ -540,6 +561,14 @@ public:
 		return EntityFromStack( i + 2 );
 	}
 
+	virtual Vector SelfVector( const Vector &vecDefault = vec3_origin ) const
+	{
+		if ( sq_gettype( m_pVM, 1 ) != OT_INSTANCE )
+			return vecDefault;
+
+		return VectorFromStack( 1, vecDefault );
+	}
+
 	virtual CBaseEntity *Self() const
 	{
 		if ( !m_bSelfResolved )
@@ -684,10 +713,16 @@ static SQInteger VectorDispatch( HSQUIRRELVM vm )
 //-----------------------------------------------------------------------------
 static void PushBinding( SQFUNCTION dispatch, const ScriptBinding_t &binding, int iIndex )
 {
+	// Stack layout expected by the callers: [table, key, closure].
+	//
+	// sq_newclosure() pops one value per free variable, so the index has to be
+	// pushed before the closure is created; pushing it afterwards left only two
+	// entries on the stack and sq_newslot() then failed silently, registering
+	// nothing at all. The VM appends the outer value after the arguments on each
+	// call, which is where *Dispatch reads it from.
 	sq_pushstring( g_pVM, binding.pszName, -1 );
-	sq_newclosure( g_pVM, dispatch, 1 );
 	sq_pushinteger( g_pVM, iIndex );
-	sq_setfreevariable( g_pVM, -2, 0 );
+	sq_newclosure( g_pVM, dispatch, 1 );
 	sq_setnativeclosurename( g_pVM, -1, binding.pszName );
 }
 
@@ -783,6 +818,7 @@ bool VScript_Init()
 				   EntityDispatch, &g_EntityClass );
 	RegisterClass( "Vector", g_ScriptVectorBindings, g_nScriptVectorBindings,
 				   VectorDispatch, &g_VectorClass );
+	RegisterVectorFields();
 	g_bClassesValid = true;
 
 	RegisterTable( "Entities", g_ScriptEntityListBindings, g_nScriptEntityListBindings, EntityListDispatch );
@@ -1068,6 +1104,17 @@ bool VScript_CallScopeFunction( HSCRIPT hScope, const char *pszFunc, CBaseEntity
 		return false;
 	}
 
+	// Callbacks may declare fewer parameters than the caller supplies (an
+	// event hook that ignores the payload, for instance). Squirrel rejects a
+	// call whose argument count differs from the declaration, so trim to it.
+	SQUnsignedInteger nParams = 0, nFreeVars = 0;
+	if ( SQ_SUCCEEDED( sq_getclosureinfo( g_pVM, -1, &nParams, &nFreeVars ) ) && nParams > 0 )
+	{
+		SQInteger nDeclared = (SQInteger)nParams - 1;	// without `this`
+		if ( nDeclared < nArgs )
+			nArgs = (int)nDeclared;
+	}
+
 	// `this`: the entity the script belongs to, else the scope table itself.
 	VScriptHandle_t *pScope = HandleAt( hScope );
 	CBaseEntity *pThis = pSelf;
@@ -1142,6 +1189,14 @@ bool VScript_CallEventCallback( HSCRIPT hScope, const char *pszFunc, IScriptEven
 	if ( !LookupScopeFunction( hScope, pszFunc, &iTop ) )
 		return false;
 
+	// A handler that declares no parameters (OnRoundStart, for instance) is
+	// called without the payload table; Squirrel rejects a call whose argument
+	// count differs from the declaration.
+	bool bPassPayload = true;
+	SQUnsignedInteger nParams = 0, nFreeVars = 0;
+	if ( SQ_SUCCEEDED( sq_getclosureinfo( g_pVM, -1, &nParams, &nFreeVars ) ) && nParams > 0 )
+		bPassPayload = ( nParams > 1 );
+
 	VScriptHandle_t *pScope = HandleAt( hScope );
 	if ( pScope )
 		PushEntityInstance( pScope->hEntity.Get() );
@@ -1176,7 +1231,10 @@ bool VScript_CallEventCallback( HSCRIPT hScope, const char *pszFunc, IScriptEven
 		sq_rawset( g_pVM, iTableIdx );
 	}
 
-	SQRESULT rc = sq_call( g_pVM, 2, SQFalse, SQFalse );
+	if ( !bPassPayload )
+		sq_remove( g_pVM, iTableIdx );
+
+	SQRESULT rc = sq_call( g_pVM, bPassPayload ? 2 : 1, SQFalse, SQFalse );
 	if ( SQ_FAILED( rc ) )
 	{
 		LogStackError( pszFunc );
