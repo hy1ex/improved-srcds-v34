@@ -1,7 +1,7 @@
-# Improved srcds v34
+# Improved SRCDS v34
 
-Open-source dedicated server for **Counter-Strike: Source, build v34** — the
-Source SDK Base 2006 / Source Engine 2007 `server_i486.so`, rebuilt and
+Open-source dedicated server for **Counter-Strike: Source, version 34** — the
+Source Engine 2006 / Source Engine 2007 `server_i486.so`, rebuilt and
 maintained for the current game build: hardened against the exploits that have
 accumulated over the years, fixed for high-tickrate play, and extended with the
 server-side game features players and operators expect from newer builds.
