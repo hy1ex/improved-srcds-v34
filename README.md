@@ -6,9 +6,6 @@ maintained for the current game build: hardened against the exploits that have
 accumulated over the years, fixed for high-tickrate play, and extended with the
 server-side game features players and operators expect from newer builds.
 
-The whole fix set is in the code. There is no "stock behavior" build and no
-runtime toggle: every improvement described below is what this binary does.
-
 ## Contents
 
 * [Requirements](#requirements)
