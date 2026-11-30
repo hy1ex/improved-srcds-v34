@@ -24,7 +24,7 @@
 #define STAMINA_RECOVER_RATE	19.0
 #define CS_WALK_SPEED			100.0f
 
-static ConVar sv_enablebunnyhopping( "sv_enablebunnyhopping", "0", FCVAR_NONE, "Allow player speed to exceed maximum running speed" );
+static ConVar sv_enablebunnyhopping( "sv_enablebunnyhopping", "0", FCVAR_REPLICATED, "Allow player speed to exceed maximum running speed" );
 
 extern bool g_bMovementOptimizations;
 
