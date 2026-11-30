@@ -217,7 +217,7 @@ void CWeaponGlock::FireRemaining( int &shotsFired, float &shootTime )
 
 void CWeaponGlock::ItemPostFrame()
 {
-	if ( m_flGlock18Shoot != 0.0 )
+	if ( m_flGlock18Shoot != 0.0f && gpGlobals->curtime >= m_flGlock18Shoot )
 		FireRemaining( m_iGlock18ShotsFired, m_flGlock18Shoot );
 
 	BaseClass::ItemPostFrame();
