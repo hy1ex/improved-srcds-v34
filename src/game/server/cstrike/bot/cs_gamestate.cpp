@@ -245,7 +245,7 @@ bool CSGameState::IsAtPlantedBombsite( void ) const
 		return false;
 
 	Vector myOrigin = GetCentroid( m_owner );
-	const CCSBotManager::Zone *zone = TheCSBots()->GetClosestZone( myOrigin );
+	const CCSBotManager::Zone *zone = TheCSBots()->GetZone( myOrigin );
 
 	if (zone)
 	{
@@ -329,7 +329,12 @@ const Vector *CSGameState::GetBombPosition( void ) const
  */
 void CSGameState::UpdatePlantedBomb( const Vector &pos )
 {
-	const CCSBotManager::Zone *zone = TheCSBots()->GetClosestZone( pos );
+	const CCSBotManager::Zone *zone = TheCSBots()->GetZone( pos );
+	if (zone == NULL)
+	{
+		// A reported bomb position can fall outside the zone bounds.
+		zone = TheCSBots()->GetClosestZone( pos );
+	}
 
 	if (zone == NULL)
 	{
