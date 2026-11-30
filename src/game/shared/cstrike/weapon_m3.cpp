@@ -31,6 +31,7 @@ public:
 	
 	CWeaponM3();
 
+	virtual bool Deploy();
 	virtual void PrimaryAttack();
 	virtual bool Reload();
 	virtual void WeaponIdle();
@@ -70,6 +71,15 @@ PRECACHE_WEAPON_REGISTER( weapon_m3 );
 CWeaponM3::CWeaponM3()
 {
 	m_flPumpTime = 0;
+}
+
+bool CWeaponM3::Deploy()
+{
+	if ( !BaseClass::Deploy() )
+		return false;
+
+	m_fInSpecialReload = 0;
+	return true;
 }
 
 void CWeaponM3::PrimaryAttack()
@@ -156,13 +166,23 @@ bool CWeaponM3::Reload()
 	if ( !pPlayer )
 		return false;
 
-	if (pPlayer->GetAmmoCount( m_iPrimaryAmmoType ) <= 0 || m_iClip1 == GetMaxClip1())
+	// A repeated reload request can arrive before the current insert finishes.
+	if (m_flNextPrimaryAttack > gpGlobals->curtime ||
+		(m_fInSpecialReload != 0 && m_flTimeWeaponIdle > gpGlobals->curtime))
 		return true;
 
-	// don't reload until recoil is done
-	if (m_flNextPrimaryAttack > gpGlobals->curtime)
+	const int reserve = pPlayer->GetAmmoCount( m_iPrimaryAmmoType );
+	if (reserve <= 0 || m_iClip1 >= GetMaxClip1())
+	{
+		if (m_fInSpecialReload != 0)
+		{
+			SendWeaponAnim( ACT_SHOTGUN_RELOAD_FINISH );
+			m_fInSpecialReload = 0;
+			SetWeaponIdleTime( gpGlobals->curtime + 1.5 );
+		}
 		return true;
-		
+	}
+
 	// check to see if we're ready to reload
 	if (m_fInSpecialReload == 0)
 	{
@@ -183,15 +203,13 @@ bool CWeaponM3::Reload()
 	}
 	else if (m_fInSpecialReload == 1)
 	{
-		if (m_flTimeWeaponIdle > gpGlobals->curtime)
-			return true;
 		// was waiting for gun to move to side
 		m_fInSpecialReload = 2;
 
 		SendWeaponAnim( ACT_VM_RELOAD );
 		SetWeaponIdleTime( gpGlobals->curtime + 0.5 );
 #ifdef GAME_DLL
-		if ( m_iClip1 == 7 )
+		if ( m_iClip1 + 1 == GetMaxClip1() || reserve == 1 )
 		{
 			pPlayer->DoAnimationEvent( PLAYERANIMEVENT_RELOAD_END );
 		}
@@ -210,10 +228,7 @@ bool CWeaponM3::Reload()
 		SendReloadEvents();
 #endif
 		
-		CCSPlayer *pPlayer = GetPlayerOwner();
-
-		if ( pPlayer )
-			 pPlayer->RemoveAmmo( 1, m_iPrimaryAmmoType );
+		pPlayer->RemoveAmmo( 1, m_iPrimaryAmmoType );
 
 		m_fInSpecialReload = 1;
 	}
@@ -236,26 +251,9 @@ void CWeaponM3::WeaponIdle()
 
 	if (m_flTimeWeaponIdle < gpGlobals->curtime)
 	{
-		if (m_iClip1 == 0 && m_fInSpecialReload == 0 && pPlayer->GetAmmoCount( m_iPrimaryAmmoType ))
+		if (m_fInSpecialReload != 0 || (m_iClip1 == 0 && pPlayer->GetAmmoCount( m_iPrimaryAmmoType )))
 		{
-			Reload( );
-		}
-		else if (m_fInSpecialReload != 0)
-		{
-			if (m_iClip1 != 8 && pPlayer->GetAmmoCount( m_iPrimaryAmmoType ))
-			{
-				Reload( );
-			}
-			else
-			{
-				// reload debounce has timed out
-				//MIKETODO: shotgun anims
-				SendWeaponAnim( ACT_SHOTGUN_RELOAD_FINISH );
-				
-				// play cocking sound
-				m_fInSpecialReload = 0;
-				SetWeaponIdleTime( gpGlobals->curtime + 1.5 );
-			}
+			Reload();
 		}
 		else
 		{
