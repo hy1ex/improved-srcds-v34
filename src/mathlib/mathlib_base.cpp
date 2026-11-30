@@ -4869,7 +4869,9 @@ float CalcClosestPointToLineT( const Vector &P, const Vector &vLineA, const Vect
 	}
 	else
 	{
-		return (vDir.Dot( P ) - vDir.Dot( vLineA )) / div;
+		Vector offset;
+		VectorSubtract( P, vLineA, offset );
+		return vDir.Dot( offset ) / div;
 	}
 }
 
@@ -4942,7 +4944,9 @@ float CalcClosestPointToLineT2D( const Vector2D &P, const Vector2D &vLineA, cons
 	}
 	else
 	{
-		return (vDir.Dot( P ) - vDir.Dot( vLineA )) / div;
+		Vector2D offset;
+		Vector2DSubtract( P, vLineA, offset );
+		return vDir.Dot( offset ) / div;
 	}
 }
 
