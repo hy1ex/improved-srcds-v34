@@ -794,17 +794,8 @@ bool CCSPlayer::CanGrabLadder( const Vector& pos, const Vector& normal )
 	}
 
 	const float MaxDist = 64.0f;
-	if ( pos.AsVector2D().DistToSqr( m_lastLadderPos.AsVector2D() ) < MaxDist * MaxDist )
-	{
-		return false;
-	}
-
-	if ( normal != m_lastLadderNormal )
-	{
-		return true;
-	}
-
-	return false;
+	return normal != m_lastLadderNormal ||
+		pos.AsVector2D().DistToSqr( m_lastLadderPos.AsVector2D() ) >= MaxDist * MaxDist;
 }
 
 
