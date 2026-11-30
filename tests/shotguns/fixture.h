@@ -14,8 +14,9 @@ using std::min;
 #define END_NETWORK_TABLE()
 #define RecvPropInt(...)
 #define SendPropInt(...)
-#define BEGIN_PREDICTION_DATA(a)
-#define END_PREDICTION_DATA()
+#define BEGIN_PREDICTION_DATA(a) static const int a##PredictionFields[] = {0,
+#define DEFINE_PRED_FIELD(name,type,flags) 0
+#define END_PREDICTION_DATA() };
 #define LINK_ENTITY_TO_CLASS(a,b)
 #define PRECACHE_WEAPON_REGISTER(a)
 #define STRING(s) s
